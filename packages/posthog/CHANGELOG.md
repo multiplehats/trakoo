@@ -1,5 +1,11 @@
 # @trakoo/posthog
 
+## 1.2.0
+
+### Minor Changes
+
+- Support posthog-node 6 (peer range `^5.9.0 || ^6.8.4`) ([#59](https://github.com/multiplehats/trakoo/pull/59))
+
 ## 1.1.0
 
 ### Minor Changes

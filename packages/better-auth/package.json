@@ -10,14 +10,24 @@
 			"default": "./dist/index.js"
 		}
 	},
-	"files": ["dist", "README.md", "LICENSE"],
+	"files": [
+		"dist",
+		"README.md",
+		"LICENSE"
+	],
 	"sideEffects": false,
 	"scripts": {
 		"build": "tsc -p tsconfig.build.json",
 		"typecheck": "tsc --noEmit",
 		"test": "vitest run"
 	},
-	"keywords": ["analytics", "trakoo", "better-auth", "auth", "typescript"],
+	"keywords": [
+		"analytics",
+		"trakoo",
+		"better-auth",
+		"auth",
+		"typescript"
+	],
 	"author": "Chris Jayden <https://github.com/multiplehats>",
 	"license": "MIT",
 	"repository": {

@@ -1,5 +1,13 @@
 # @trakoo/docs
 
+## 0.0.20
+
+### Patch Changes
+
+- Updated dependencies [[`81f44ef`](https://github.com/multiplehats/trakoo/commit/81f44ef8477b412f628ee6e4babe02bc828ce671)]:
+  - trakoo@2.6.0
+  - @trakoo/openpanel@1.3.0
+
 ## 0.0.19
 
 ### Patch Changes

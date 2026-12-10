@@ -10,6 +10,7 @@ export default defineMeta({
 		"bento",
 		"pirsch",
 		"emitkit",
+		"autosend",
 		"visitors",
 		"proxy",
 		"custom",

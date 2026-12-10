@@ -23,11 +23,15 @@ describe("trakoo/providers exports", () => {
 		expect(
 			(ClientProviders as Record<string, unknown>).PirschServerProvider,
 		).toBeUndefined();
+		expect(ClientProviders).not.toHaveProperty("AutoSendServerProvider");
+		expect(ClientProviders).not.toHaveProperty("verifyAutoSendWebhook");
 	});
 
 	it("should export only server providers from server entry", () => {
 		expect(ServerProviders.BaseAnalyticsProvider).toBeDefined();
 		expect(ServerProviders.PirschServerProvider).toBeDefined();
+		expect(ServerProviders.AutoSendServerProvider).toBeDefined();
+		expect(ServerProviders.verifyAutoSendWebhook).toBeDefined();
 		expect(ServerProviders.ingestProxyEvents).toBeDefined();
 		expect(
 			(ServerProviders as Record<string, unknown>).PirschClientProvider,

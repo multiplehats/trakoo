@@ -1,6 +1,6 @@
 ---
 name: trakoo
-description: Use when adding, configuring, or troubleshooting Trakoo analytics in TypeScript applications, including typed or validated events, browser or server tracking, PostHog, OpenPanel, Bento, Pirsch, EmitKit, Visitors, Proxy, provider routing, user identification, Better Auth auth events, or framework integration.
+description: Use when adding, configuring, or troubleshooting Trakoo analytics in TypeScript applications, including typed or validated events, browser or server tracking, PostHog, OpenPanel, Bento, Pirsch, EmitKit, AutoSend, Visitors, Proxy, provider routing, user identification, Better Auth auth events, or framework integration.
 ---
 
 # Trakoo Integration
@@ -201,7 +201,7 @@ The plugin needs `better-auth` 1.7 or later. It sends events after the response 
 | Browser factory | `trakoo/client` |
 | Server factory | `trakoo/server` |
 | Browser providers without an SDK (Bento, Pirsch, Visitors, Proxy) | `trakoo/providers/client` |
-| Server providers without an SDK (Pirsch, proxy ingestion helpers) | `trakoo/providers/server` |
+| Server providers without an SDK (Pirsch, AutoSend and `verifyAutoSendWebhook`, proxy ingestion helpers) | `trakoo/providers/server` |
 | SDK-backed providers | `@trakoo/posthog/client`, `@trakoo/posthog/server`, `@trakoo/openpanel/client`, `@trakoo/openpanel/server`, `@trakoo/bento/server`, `@trakoo/emitkit/server` |
 | Better Auth plugin and its event registry | `@trakoo/better-auth` |
 | Browser identity | Await initialization before first identity transition; reset on logout |

@@ -33,7 +33,7 @@ The source is [`skills/trakoo/SKILL.md`](./skills/trakoo/SKILL.md) and follows t
 pnpm add trakoo
 ```
 
-Core trakoo has no provider SDK dependencies. Providers that need no SDK ship with it: Bento's browser provider, Pirsch, Visitors, and the Proxy. Providers that wrap a vendor SDK are separate `@trakoo/*` packages. Install the provider package with only the SDK for the side you use:
+Core trakoo has no provider SDK dependencies. Providers that need no SDK ship with it: Bento's browser provider, Pirsch, AutoSend, Visitors, and the Proxy. Providers that wrap a vendor SDK are separate `@trakoo/*` packages. Install the provider package with only the SDK for the side you use:
 
 | Provider | Package | Browser SDK | Server SDK |
 |---|---|---|---|
@@ -303,7 +303,7 @@ See [Creating Custom Providers](https://trakoo.co/docs/providers/custom) for the
 | `trakoo/client` | Client factory, browser analytics class, client-safe base provider exports |
 | `trakoo/server` | Server factory, server analytics class, server-safe base provider exports |
 | `trakoo/providers/client` | Browser providers without an SDK: Bento, Pirsch, Visitors, Proxy |
-| `trakoo/providers/server` | Server providers without an SDK: Pirsch, proxy ingestion helpers |
+| `trakoo/providers/server` | Server providers without an SDK: Pirsch, AutoSend (and its webhook verification), proxy ingestion helpers |
 | `@trakoo/posthog/client`, `@trakoo/posthog/server` | PostHog providers |
 | `@trakoo/openpanel/client`, `@trakoo/openpanel/server` | OpenPanel providers |
 | `@trakoo/bento/server` | Bento server provider |

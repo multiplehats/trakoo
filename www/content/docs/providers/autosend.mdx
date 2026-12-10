@@ -1,0 +1,240 @@
+---
+title: AutoSend
+description: Send identified events and contacts to AutoSend to trigger email automations, and verify AutoSend webhooks.
+---
+
+[AutoSend](https://autosend.com) is an email platform for transactional and marketing email. Its contacts and events can start automations, so behavior in your app can send onboarding, re-engagement and lifecycle email.
+
+trakoo supports AutoSend in two directions:
+
+- `AutoSendServerProvider` sends contacts and events **to** AutoSend.
+- `verifyAutoSendWebhook()` checks the webhooks AutoSend sends **to you**, such as `email.opened` or `email.bounced`, and returns them as typed events.
+
+Both ship with `trakoo` in `trakoo/providers/server` and call AutoSend's HTTP API with `fetch`, so no SDK is needed and they run in Node, Bun, Deno and edge runtimes.
+
+## When to use it
+
+AutoSend works with identified contacts and email addresses. Use it when analytics events should feed email:
+
+- Start automations from what a user does, such as `trial_started` or `order_completed`.
+- Keep contact properties, such as plan or seat count, in step with your app.
+
+It is not an analytics tool. AutoSend has no page views or anonymous events, and it accepts only the events you declare in it first. Pair it with a product-analytics provider and route only the selected identified events to AutoSend.
+
+## Installation
+
+```bash
+pnpm add trakoo
+```
+
+## Set up AutoSend first
+
+AutoSend rejects any event it does not know:
+
+1. Create an API key in AutoSend. A **project key** (`AS_…`) is scoped to one project and is the right choice for most apps. An **account key** (`ASA_…`) also needs `projectId`.
+2. Declare each event you send under **Events**, with the same name as the trakoo event and each of its properties and their types. Event names and property names may use only ASCII letters, digits and underscores.
+3. Create a **contact property** for each trait you pass to `identify()`, other than the email and name. AutoSend does not document what it does with a property it does not know, and it rejects unknown event properties, so declare them first.
+
+An event AutoSend does not know fails with `EVENT_NOT_FOUND`, and a property it does not know fails with `UNKNOWN_PROPERTY`. The whole event is dropped, so declare a property in AutoSend before you add it to the trakoo event.
+
+## Server-side usage
+
+Route the events that should reach AutoSend to it with `events` or `eventPatterns`, and leave page views out:
+
+```typescript title="lib/server-analytics.ts"
+import { createServerAnalytics } from "trakoo/server";
+import { AutoSendServerProvider } from "trakoo/providers/server";
+import { PostHogServerProvider } from "@trakoo/posthog/server";
+import { appEvents } from "@/lib/events";
+
+export async function createRequestAnalytics() {
+  const autosend = new AutoSendServerProvider({
+    apiKey: process.env.AUTOSEND_API_KEY!,
+  });
+  await autosend.initialize();
+
+  return createServerAnalytics({
+    events: appEvents,
+    providers: [
+      new PostHogServerProvider({ apiKey: process.env.POSTHOG_PROJECT_KEY! }),
+      {
+        provider: autosend,
+        methods: ["identify", "track"],
+        events: ["trial_started", "order_completed"],
+      },
+    ],
+  });
+}
+```
+
+Don't set `pii: false` on AutoSend's routing entry. It removes the email, and AutoSend skips every call without one.
+
+Server providers are stateless. Calling `identify()` updates the AutoSend contact, but it does not set the identity of later events. Pass the email with every event:
+
+```typescript
+const analytics = await createRequestAnalytics();
+try {
+  await analytics.track(
+    "order_completed",
+    { order_total: 129.99, currency: "USD" },
+    { userId: user.id, user: { email: user.email } },
+  );
+} finally {
+  await analytics.shutdown();
+}
+```
+
+### What the server provider sends
+
+- **`identify(userId, traits)`** upserts the contact through `POST /contacts/email`.
+  - The email is the `email` trait, or `userId` when it is an email address. Without one, the call is skipped with a warning.
+  - A `userId` that is not an email becomes the contact's `userId`.
+  - The `firstName` and `lastName` traits (or `first_name` and `last_name`) become the contact's name.
+  - Other traits become contact properties. AutoSend stores strings, numbers, booleans and dates, so nested objects, arrays, `null` and empty strings are left out. A `Date` is sent as an ISO string.
+  - Names AutoSend reserves for contacts, such as `email`, `mobile`, `city` or `country`, are never sent as properties.
+  - `identify()` never adds the contact to a list. In AutoSend, adding a contact to a list starts that list's automations.
+- **`track()`** sends `POST /events/send` with the event name as `eventName` and the contact's email.
+  - The email comes from the call's `user.email`, or from a `userId` (on the call or the event) that is an email address. Without one, the event is skipped with a warning.
+  - AutoSend creates the contact if the email is new.
+  - Only the event's own properties are sent, as `eventProperties`, because AutoSend rejects properties it does not know. Category, session, page, device, UTM and user traits are not sent. Nested objects and arrays are dropped.
+  - AutoSend records the event when it receives it. `occurredAt` is not sent, so a backfilled event shows the time of delivery.
+- **`pageView()`** sends nothing.
+- **`revenue()`** is not supported: AutoSend has no revenue API. Track the payment as a declared event instead.
+
+### Errors and shutdown
+
+A failed request is logged with its HTTP status and AutoSend's error code, for example `Failed to track event (HTTP 404 EVENT_NOT_FOUND)`. The log never includes the event, the email or AutoSend's message. The provider does not throw, so a failed call still resolves. Requests time out after `timeout` (5 seconds by default) and are not retried.
+
+AutoSend limits each API key to 2 requests per second by default, and returns `429 RATE_LIMIT_EXCEEDED` beyond that. Route only the events your automations need. AutoSend can raise the limit on request.
+
+Each call is sent on its own and awaited, so the provider has nothing to flush. `shutdown()` makes the provider ignore calls until `initialize()` runs again.
+
+## Webhooks
+
+AutoSend can post email and contact events to your app. `verifyAutoSendWebhook()` checks the signature and returns the event, typed by its `type`:
+
+```typescript title="app/api/autosend/route.ts"
+import {
+  AutoSendWebhookError,
+  verifyAutoSendWebhook,
+} from "trakoo/providers/server";
+
+export async function POST(request: Request) {
+  let event;
+  try {
+    event = await verifyAutoSendWebhook({
+      body: await request.text(),
+      headers: request.headers,
+      secret: process.env.AUTOSEND_WEBHOOK_SECRET!,
+    });
+  } catch (error) {
+    if (error instanceof AutoSendWebhookError) {
+      return new Response(null, { status: 400 });
+    }
+    throw error;
+  }
+
+  switch (event.type) {
+    case "email.bounced":
+      // event.data.bounceType is "Permanent" or "Transient"
+      break;
+    case "email.clicked":
+      // event.data.clickedUrl
+      break;
+  }
+
+  return new Response(null, { status: 204 });
+}
+```
+
+Pass the **raw** body, exactly as received. A body that was parsed and serialized again no longer matches the signature. In Express, read it with `express.raw({ type: "application/json" })`.
+
+`verifyAutoSendWebhook()` throws an `AutoSendWebhookError` with one of these `code` values:
+
+| `code` | Meaning |
+|---|---|
+| `missing_secret` | No signing secret was passed. |
+| `missing_signature` | The delivery has no `X-Webhook-Signature` header. |
+| `invalid_signature` | The HMAC-SHA256 of the body does not match the signature. |
+| `missing_timestamp` | The delivery has no valid `X-Webhook-Timestamp` header. |
+| `stale_timestamp` | The timestamp is older than `tolerance` (5 minutes by default) or more than a minute ahead. |
+| `invalid_payload` | The signed body is not an AutoSend event. |
+
+The returned event has `type`, `createdAt`, `data`, the delivery's `timestamp` (epoch milliseconds) and `deliveryId`. The types cover AutoSend's 14 event types: `email.sent`, `email.delivered`, `email.deferred`, `email.bounced`, `email.opened`, `email.clicked`, `email.spam_reported`, `email.unsubscribed`, `email.group_unsubscribed`, `email.group_resubscribed`, `contact.created`, `contact.updated`, `contact.deleted` and `email.received`. An event type AutoSend adds later still verifies; its `data` has whatever fields AutoSend sends.
+
+:::warning[Make webhook handlers idempotent]
+AutoSend signs only the body. The timestamp and delivery ID headers are not signed, so the freshness check cannot stop someone replaying a captured delivery with a new timestamp. AutoSend also retries a delivery that does not get a 2xx response. Process each delivery once, keyed on `deliveryId` or on the event's own IDs, such as `data.emailId` and `type`.
+:::
+
+To record AutoSend activity in your analytics, track a trakoo event from the handler, for example `email_opened` with the email's campaign.
+
+## Configuration
+
+`AutoSendServerProvider`:
+
+<TypeTable
+  type={{
+    apiKey: {
+      type: "string",
+      required: true,
+      description: "AutoSend API key: a project key (AS_…) or an account key (ASA_…). Keep it server-side only.",
+    },
+    projectId: {
+      type: "string",
+      description: "The project an account key acts on, sent as x-project-id. Required with an ASA_ key.",
+    },
+    baseUrl: {
+      type: "string",
+      default: "https://api.autosend.com/v1",
+      description: "AutoSend API base URL.",
+    },
+    timeout: {
+      type: "number",
+      default: "5000",
+      description: "Request timeout in milliseconds. Requests are not retried.",
+    },
+    debug: {
+      type: "boolean",
+      default: "false",
+      description: "Log provider activity to the console.",
+    },
+    enabled: {
+      type: "boolean",
+      default: "true",
+      description: "Set to false to disable the provider without removing it.",
+    },
+  }}
+/>
+
+`verifyAutoSendWebhook(options)`:
+
+<TypeTable
+  type={{
+    body: {
+      type: "string | Uint8Array | ArrayBuffer",
+      required: true,
+      description: "The raw request body.",
+    },
+    headers: {
+      type: "Headers | Record<string, string | string[] | undefined>",
+      required: true,
+      description: "The request headers, as a Headers object or a Node header record.",
+    },
+    secret: {
+      type: "string",
+      required: true,
+      description: "The webhook's signing secret from AutoSend.",
+    },
+    tolerance: {
+      type: "number",
+      default: "300000",
+      description: "How old a delivery's timestamp may be, in milliseconds.",
+    },
+  }}
+/>
+
+## Resources
+
+- [AutoSend documentation](https://docs.autosend.com/)
+- [AutoSend webhook event types](https://docs.autosend.com/others/webhooks/event-type)
+- [Routing events to providers](/docs/providers#routing)

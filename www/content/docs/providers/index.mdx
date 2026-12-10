@@ -23,6 +23,9 @@ Providers translate trakoo events into the APIs of the services you already use.
   <ProviderCard title="EmitKit" href="/docs/providers/emitkit" domain="emitkit.com">
     Server-only event notifications with channel routing
   </ProviderCard>
+  <ProviderCard title="AutoSend" href="/docs/providers/autosend" domain="autosend.com">
+    Server-only contacts and events for email automations, plus webhook verification
+  </ProviderCard>
   <ProviderCard title="Visitors" href="/docs/providers/visitors" domain="visitors.now">
     Client-only analytics with optional Stripe revenue attribution
   </ProviderCard>
@@ -40,6 +43,7 @@ Providers translate trakoo events into the APIs of the services you already use.
 | Bento | `BentoClientProvider` | `BentoServerProvider` | Client: `trakoo`; server: `@trakoo/bento` | Identified lifecycle events and email automation |
 | Pirsch | `PirschClientProvider` | `PirschServerProvider` | `trakoo` | Privacy-friendly page views and lightweight events |
 | EmitKit | — | `EmitKitServerProvider` | `@trakoo/emitkit` | Notifications and activity channels |
+| AutoSend | — | `AutoSendServerProvider`, `verifyAutoSendWebhook` | `trakoo` | Event-triggered email automations and AutoSend webhooks |
 | Visitors | `VisitorsClientProvider` | — | `trakoo` | Lightweight web analytics and revenue attribution |
 | Proxy | `ProxyProvider` | `ingestProxyEvents`, `createProxyHandler` | `trakoo` | Sending browser events through your own API |
 

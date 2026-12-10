@@ -111,6 +111,28 @@ try {
 
 A failed request is logged with its HTTP status and AutoSend's error code, for example `Failed to track event (HTTP 404 EVENT_NOT_FOUND)`. The log never includes the event, the email or AutoSend's message. The provider does not throw, so a failed call still resolves. Requests time out after `timeout` (5 seconds by default) and are not retried.
 
+To count or alert on failures, pass `onDeliveryFailure`. It is called once for each request AutoSend does not accept, in place of the log, with the call that failed, a reason, and the HTTP status and AutoSend error code when there is one. It never receives the API key, the email, the event or its properties. A handler that throws or rejects is ignored.
+
+```ts
+new AutoSendServerProvider({
+  apiKey: process.env.AUTOSEND_API_KEY!,
+  onDeliveryFailure: ({ operation, reason, status, code }) => {
+    metrics.increment('autosend_delivery_failed', { operation, reason });
+  }
+});
+```
+
+`reason` is one of:
+
+- `unauthorized`: HTTP 401 or 403, a wrong, revoked or out-of-scope key.
+- `rate_limited`: HTTP 429.
+- `rejected`: any other 4xx, such as `EVENT_NOT_FOUND` or `UNKNOWN_PROPERTY` in `code`.
+- `server_error`: HTTP 5xx.
+- `timeout`: no response within `timeout`.
+- `network_error`: the request never produced a response.
+
+`operation` is `identify` or `track`. A call that sends nothing, such as `identify()` without an email, is not a delivery failure.
+
 AutoSend rate-limits each API key to a few requests per second (its docs say 2; a test project in December 2026 allowed bursts of 3) and returns `429 RATE_LIMIT_EXCEEDED` beyond that, which the provider logs. Route only the events your automations need. AutoSend can raise the limit on request.
 
 Each call is sent on its own and awaited, so the provider has nothing to flush. `shutdown()` makes the provider ignore calls until `initialize()` runs again.
@@ -248,6 +270,10 @@ Events from a visitor who isn't signed in have no email and are skipped.
       type: "number",
       default: "5000",
       description: "Request timeout in milliseconds. Requests are not retried.",
+    },
+    onDeliveryFailure: {
+      type: "(failure: AutoSendDeliveryFailure) => void",
+      description: "Called once for each request AutoSend does not accept, with operation, reason, status and code. Logged when omitted.",
     },
     debug: {
       type: "boolean",

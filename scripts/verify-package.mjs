@@ -177,6 +177,7 @@ import {
 	PirschServerProvider,
 	createProxyHandler,
 	verifyAutoSendWebhook,
+	type AutoSendDeliveryFailure,
 	type AutoSendServerConfig,
 	type AutoSendWebhookEvent,
 	type PirschServerConfig,
@@ -226,6 +227,11 @@ void ({} as ProxyProviderConfig);
 void ({} as VisitorsClientConfig);
 void ({} as PirschServerConfig);
 void ({} as AutoSendServerConfig);
+void ({} as AutoSendDeliveryFailure);
+void new AutoSendServerProvider({
+	apiKey: "AS_key",
+	onDeliveryFailure: ({ reason }) => void reason,
+});
 void ({} as AutoSendWebhookEvent);
 `;
 

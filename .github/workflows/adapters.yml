@@ -71,6 +71,9 @@ jobs:
             ADAPTER: ${{ matrix.adapter }}
             SDK: ${{ matrix.sdk }}
             SDK_VERSION: ${{ matrix.version }}
+            # The SDK and its companions, such as @better-auth/sso, at this
+            # version, separated by spaces.
+            SDK_INSTALL: ${{ matrix.install }}
         steps:
             - uses: actions/checkout@v6
             - uses: pnpm/action-setup@v4
@@ -83,7 +86,8 @@ jobs:
               run: pnpm install --frozen-lockfile --prefer-offline
 
             - name: Install the SDK version under test
-              run: pnpm --filter "$ADAPTER" add --save-dev --save-exact "$SDK@$SDK_VERSION"
+              # $SDK_INSTALL is unquoted so each package is its own argument.
+              run: pnpm --filter "$ADAPTER" add --save-dev --save-exact $SDK_INSTALL
 
             - name: Typecheck
               run: pnpm --filter "$ADAPTER" typecheck

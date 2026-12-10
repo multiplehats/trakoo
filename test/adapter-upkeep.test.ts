@@ -3,6 +3,7 @@ import { sdkPeers } from "../scripts/adapter-packages.mjs";
 import {
 	applyUpdatesToManifest,
 	planSdkUpdate,
+	sdkInstall,
 	supportedVersions,
 	upkeepChangeset,
 	upkeepChangesetName,
@@ -270,5 +271,33 @@ describe("upkeep output", () => {
 		expect(upkeepSummary("@trakoo/posthog", [widened, retested]).title).toBe(
 			"feat(@trakoo/posthog): support posthog-node@6.2.1",
 		);
+	});
+});
+
+describe("compatibility job installs", () => {
+	it("installs the peer's companions at the version under test", () => {
+		const [betterAuth] = sdkPeers({
+			peerDependencies: { trakoo: "workspace:^", "better-auth": "^1.7.0" },
+			devDependencies: {
+				"better-auth": "^1.7.30",
+				"@better-auth/sso": "^1.7.30",
+				"@better-auth/passkey": "^1.7.30",
+			},
+		});
+
+		expect(sdkInstall(betterAuth, "1.7.0")).toEqual([
+			"better-auth@1.7.0",
+			"@better-auth/sso@1.7.0",
+			"@better-auth/passkey@1.7.0",
+		]);
+	});
+
+	it("installs a peer without companions on its own", () => {
+		const [posthogNode] = sdkPeers({
+			peerDependencies: { trakoo: "workspace:^", "posthog-node": "^5.9.0" },
+			devDependencies: { "posthog-node": "^5.74.0" },
+		});
+
+		expect(sdkInstall(posthogNode, "5.9.0")).toEqual(["posthog-node@5.9.0"]);
 	});
 });

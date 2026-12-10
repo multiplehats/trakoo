@@ -30,6 +30,19 @@ const invokedAsScript =
  * selected by a range part that names a prerelease of the same version, such
  * as `^3.0.0-next.0`.
  */
+/**
+ * The packages a compatibility job installs to test `peer` at `version`: the
+ * peer and its companions, all at that release. Companions release in
+ * lockstep with the peer, and a newer companion can import APIs an older
+ * peer lacks, so testing an old peer next to the companions' tested release
+ * would fail where no user's install does.
+ */
+export function sdkInstall(peer, version) {
+	return [peer.name, ...(peer.companions ?? [])].map(
+		(name) => `${name}@${version}`,
+	);
+}
+
 export function supportedVersions(range, publishedVersions) {
 	const parts = range.split("||").map((part) => part.trim());
 	const candidates = parts.map((part) => ({
@@ -190,6 +203,7 @@ function main([command, adapterName]) {
 						sdk: peer.name,
 						version,
 						label,
+						install: sdkInstall(peer, version).join(" "),
 					}),
 				),
 			),

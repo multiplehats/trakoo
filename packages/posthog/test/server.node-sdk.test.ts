@@ -7,6 +7,10 @@ import { describe, expect, it, vi } from "vitest";
  * compatibility matrix proves each supported SDK version still delivers the
  * batch PostHog expects. The SDK's own `fetch` option stands in for the
  * network.
+ *
+ * posthog-node 5 posts `{ api_key, batch }` to `/batch/`. posthog-node 6 posts
+ * `{ batch }` to capture v1, `/i/v1/analytics/events`, with the project key as
+ * a bearer token, and needs a JSON body with `results` in the response.
  */
 describe("PostHogServerProvider with the node SDK", () => {
 	const createProvider = (
@@ -14,8 +18,9 @@ describe("PostHogServerProvider with the node SDK", () => {
 	) => {
 		const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => ({
 			status: 200,
-			text: async () => "{}",
-			json: async () => ({}),
+			headers: new Headers({ "Content-Type": "application/json" }),
+			text: async () => JSON.stringify({ results: {} }),
+			json: async () => ({ results: {} }),
 		}));
 		const provider = new PostHogServerProvider({
 			apiKey: "phc_key",
@@ -30,18 +35,22 @@ describe("PostHogServerProvider with the node SDK", () => {
 		fetchMock: {
 			mock: { calls: [string, RequestInit][] };
 		},
-		batchUrl = "https://eu.i.posthog.com/batch/",
+		host = "https://eu.i.posthog.com",
 	) => {
 		const events: Array<Record<string, unknown>> = [];
 		for (const [url, init] of fetchMock.mock.calls) {
-			expect(url).toBe(batchUrl);
+			expect([`${host}/batch/`, `${host}/i/v1/analytics/events`]).toContain(
+				url,
+			);
 			const body =
 				init.body instanceof Blob ? await init.body.text() : init.body;
 			const payload = JSON.parse(String(body)) as {
-				api_key: string;
+				api_key?: string;
 				batch: Array<Record<string, unknown>>;
 			};
-			expect(payload.api_key).toBe("phc_key");
+			const authorization = new Headers(init.headers).get("Authorization");
+			// The project key travels in the body (5.x) or as a bearer token (6.x).
+			expect(payload.api_key ?? authorization).toMatch(/^(Bearer )?phc_key$/);
 			events.push(...payload.batch);
 		}
 		return events;
@@ -49,6 +58,29 @@ describe("PostHogServerProvider with the node SDK", () => {
 
 	const propertiesOf = (event: Record<string, unknown> | undefined) =>
 		(event?.properties ?? {}) as Record<string, unknown>;
+
+	/**
+	 * Whether PostHog builds a person profile from the event: the
+	 * `$process_person_profile` property (5.x), which 6.x moves into the
+	 * event's capture v1 `options`.
+	 */
+	const processesPersonProfile = (
+		event: Record<string, unknown> | undefined,
+	) => {
+		const options = (event?.options ?? {}) as Record<string, unknown>;
+		return (
+			options.process_person_profile ??
+			propertiesOf(event).$process_person_profile
+		);
+	};
+
+	/**
+	 * Whether GeoIP is on for the event: 5.x leaves `$geoip_disable` out when a
+	 * call turns GeoIP on, and 6.x sends it as `false`.
+	 */
+	const geoipEnabled = (event: Record<string, unknown> | undefined) =>
+		propertiesOf(event).$geoip_disable === undefined ||
+		propertiesOf(event).$geoip_disable === false;
 
 	it("delivers identify and track calls when shut down", async () => {
 		const { provider, fetchMock } = createProvider();
@@ -84,9 +116,7 @@ describe("PostHogServerProvider with the node SDK", () => {
 				}),
 			}),
 		]);
-		expect(propertiesOf(events[1])).not.toHaveProperty(
-			"$process_person_profile",
-		);
+		expect(processesPersonProfile(events[1])).toBeUndefined();
 	});
 
 	it("sends to PostHog's US ingestion host when no host is configured", async () => {
@@ -99,10 +129,7 @@ describe("PostHogServerProvider with the node SDK", () => {
 		);
 		await provider.shutdown();
 
-		const events = await deliveredEvents(
-			fetchMock,
-			"https://us.i.posthog.com/batch/",
-		);
+		const events = await deliveredEvents(fetchMock, "https://us.i.posthog.com");
 		expect(events).toEqual([
 			expect.objectContaining({ event: "signup_started" }),
 		]);
@@ -145,7 +172,7 @@ describe("PostHogServerProvider with the node SDK", () => {
 		}
 		expect(new Set(distinctIds).size).toBe(3);
 		for (const event of events) {
-			expect(propertiesOf(event).$process_person_profile).toBe(false);
+			expect(processesPersonProfile(event)).toBe(false);
 		}
 	});
 
@@ -193,8 +220,8 @@ describe("PostHogServerProvider with the node SDK", () => {
 		});
 		// The SDK disables GeoIP by default because it would locate the server.
 		// A forwarded visitor IP is what PostHog should locate instead.
-		expect(propertiesOf(track)).not.toHaveProperty("$geoip_disable");
-		expect(propertiesOf(pageView)).not.toHaveProperty("$geoip_disable");
+		expect(geoipEnabled(track)).toBe(true);
+		expect(geoipEnabled(pageView)).toBe(true);
 	});
 
 	it("moves a device IP to $ip instead of storing it inside device", async () => {

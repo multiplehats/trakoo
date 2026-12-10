@@ -28,6 +28,30 @@ export interface AutoSendWebhookEmailData {
 	[key: string]: unknown;
 }
 
+/**
+ * Fields of an unsubscribe or resubscribe event. These carry no sender,
+ * recipient or subject, and `emailId` only when an email caused them.
+ */
+export interface AutoSendWebhookSubscriptionData {
+	emailId?: string;
+	/** The unsubscribe group, for the group events. */
+	unsubscribeGroupId?: string;
+	campaignId?: string;
+	templateId?: string;
+	workflowAutomationId?: string;
+	[key: string]: unknown;
+}
+
+/** An attachment of an inbound email. */
+export interface AutoSendWebhookAttachment {
+	attachmentId?: string;
+	attachmentIndex?: number;
+	filename?: string;
+	contentType?: string;
+	size?: number;
+	[key: string]: unknown;
+}
+
 /** Fields of an `email.received` (inbound email) event. */
 export interface AutoSendWebhookInboundEmailData {
 	inboundEmailId: string;
@@ -35,7 +59,7 @@ export interface AutoSendWebhookInboundEmailData {
 	to?: AutoSendWebhookAddress[];
 	cc?: AutoSendWebhookAddress[];
 	subject?: string;
-	attachments?: unknown[];
+	attachments?: AutoSendWebhookAttachment[];
 	spamVerdict?: string;
 	virusVerdict?: string;
 	receivedAt?: string;
@@ -48,7 +72,7 @@ export interface AutoSendWebhookInboundEmailData {
 /** Fields of a contact event. */
 export interface AutoSendWebhookContactData {
 	contactId: string;
-	email: string;
+	email?: string;
 	firstName?: string;
 	lastName?: string;
 	userId?: string;
@@ -74,25 +98,16 @@ export interface AutoSendWebhookEventMap {
 		bounceSubType?: string;
 		reason?: string;
 	};
-	"email.opened": AutoSendWebhookEmailData & {
-		ipAddress?: string;
-		userAgent?: string;
-	};
+	"email.opened": AutoSendWebhookEmailData;
 	"email.clicked": AutoSendWebhookEmailData & {
 		clickedUrl?: string;
-		ipAddress?: string;
-		userAgent?: string;
 	};
 	"email.spam_reported": AutoSendWebhookEmailData & {
 		complaintType?: "abuse" | "fraud" | "virus" | "other" | (string & {});
 	};
-	"email.unsubscribed": AutoSendWebhookEmailData;
-	"email.group_unsubscribed": AutoSendWebhookEmailData & {
-		unsubscribeGroupId?: string;
-	};
-	"email.group_resubscribed": AutoSendWebhookEmailData & {
-		unsubscribeGroupId?: string;
-	};
+	"email.unsubscribed": AutoSendWebhookSubscriptionData;
+	"email.group_unsubscribed": AutoSendWebhookSubscriptionData;
+	"email.group_resubscribed": AutoSendWebhookSubscriptionData;
 	"contact.created": AutoSendWebhookContactData;
 	"contact.updated": AutoSendWebhookContactData & {
 		changedFields?: string[];
@@ -104,7 +119,12 @@ export interface AutoSendWebhookEventMap {
 /** An AutoSend webhook event type, such as `email.opened`. */
 export type AutoSendWebhookEventType = keyof AutoSendWebhookEventMap;
 
-/** A verified AutoSend webhook delivery, discriminated by `type`. */
+/**
+ * A verified AutoSend webhook delivery, discriminated by `type`.
+ *
+ * Verification accepts any `type`, so an event type AutoSend adds after
+ * this release also arrives here: give a `switch` on `type` a `default`.
+ */
 export type AutoSendWebhookEvent = {
 	[Type in AutoSendWebhookEventType]: {
 		type: Type;
@@ -210,8 +230,12 @@ const CLOCK_SKEW = 60 * 1000;
 export async function verifyAutoSendWebhook(
 	options: VerifyAutoSendWebhookOptions,
 ): Promise<AutoSendWebhookEvent> {
-	const { secret, tolerance = DEFAULT_TOLERANCE, now = Date.now() } = options;
-	if (!secret || typeof secret !== "string") {
+	const { tolerance = DEFAULT_TOLERANCE, now = Date.now() } = options;
+	// A secret read from a file or an environment variable can carry a
+	// trailing newline, which would fail every signature.
+	const secret =
+		typeof options.secret === "string" ? options.secret.trim() : "";
+	if (!secret) {
 		throw new AutoSendWebhookError(
 			"missing_secret",
 			"AutoSend webhook verification requires the webhook's signing secret",
@@ -265,6 +289,7 @@ export async function verifyAutoSendWebhook(
 	if (
 		!isRecord(payload) ||
 		typeof payload.type !== "string" ||
+		typeof payload.createdAt !== "string" ||
 		!isRecord(payload.data)
 	) {
 		throw new AutoSendWebhookError(
@@ -276,7 +301,7 @@ export async function verifyAutoSendWebhook(
 	const deliveryId = header(options.headers, "x-webhook-delivery-id");
 	return {
 		type: payload.type,
-		createdAt: typeof payload.createdAt === "string" ? payload.createdAt : "",
+		createdAt: payload.createdAt,
 		data: payload.data,
 		...(deliveryId && { deliveryId }),
 		timestamp,

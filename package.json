@@ -65,6 +65,7 @@
 		"posthog",
 		"bento",
 		"pirsch",
+		"autosend",
 		"tracking",
 		"events",
 		"type-safe"

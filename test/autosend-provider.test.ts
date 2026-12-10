@@ -183,6 +183,71 @@ describe("AutoSendServerProvider", () => {
 			expect(warnSpy).not.toHaveBeenCalled();
 		});
 
+		it("falls back to first_name and last_name when the camel-case traits are empty", async () => {
+			const provider = await createProvider();
+
+			await provider.identify("user@example.com", {
+				firstName: "",
+				first_name: "Ada",
+				lastName: "",
+				last_name: "Lovelace",
+			});
+
+			expect(requestAt(0).body).toEqual({
+				email: "user@example.com",
+				firstName: "Ada",
+				lastName: "Lovelace",
+			});
+		});
+
+		it("sends an E.164 mobile or phone trait as the contact's mobile", async () => {
+			const provider = await createProvider();
+
+			await provider.identify("user@example.com", { phone: "+31612345678" });
+			await provider.identify("user@example.com", {
+				mobile: "06 1234 5678",
+				phone: "+14155550123",
+			});
+			await provider.identify("user@example.com", { phone: "555-0123" });
+
+			expect(requestAt(0).body).toEqual({
+				email: "user@example.com",
+				mobile: "+31612345678",
+			});
+			expect(requestAt(1).body).toEqual({
+				email: "user@example.com",
+				mobile: "+14155550123",
+			});
+			// Not E.164: AutoSend would reject the whole upsert.
+			expect(requestAt(2).body).toEqual({ email: "user@example.com" });
+		});
+
+		it("does not send an email userId that differs from the email only in case", async () => {
+			const provider = await createProvider();
+
+			await provider.identify("Ada@Example.com", { email: "ada@example.com" });
+
+			expect(requestAt(0).body).toEqual({ email: "ada@example.com" });
+		});
+
+		it("reads skipped property names followed by a full stop", async () => {
+			const provider = await createProvider();
+			fetchMock.mockResolvedValueOnce(
+				new Response(
+					JSON.stringify({
+						success: true,
+						message:
+							"Contact updated. Invalid custom fields skipped: plan, seats.",
+					}),
+					{ status: 200 },
+				),
+			);
+
+			await provider.identify("user@example.com", { plan: "x", seats: 1 });
+
+			expect(warnSpy.mock.calls[0]?.[0]).toContain(": plan, seats.");
+		});
+
 		it("never adds the contact to a list", async () => {
 			const provider = await createProvider();
 

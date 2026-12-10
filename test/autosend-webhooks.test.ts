@@ -88,6 +88,17 @@ describe("verifyAutoSendWebhook", () => {
 		).resolves.toMatchObject({ type: "email.opened" });
 	});
 
+	it("ignores whitespace around the secret", async () => {
+		await expect(
+			verifyAutoSendWebhook({
+				body: openedPayload,
+				headers: headersFor(openedPayload),
+				secret: `${secret}\n`,
+				now,
+			}),
+		).resolves.toMatchObject({ type: "email.opened" });
+	});
+
 	it("rejects a body that was changed after signing", async () => {
 		const tampered = openedPayload.replace("jane@", "mallory@");
 		expect(
@@ -209,6 +220,10 @@ describe("verifyAutoSendWebhook", () => {
 		["not JSON", "{"],
 		["not an event", JSON.stringify({ hello: "world" })],
 		["an event without data", JSON.stringify({ type: "email.sent" })],
+		[
+			"an event without createdAt",
+			JSON.stringify({ type: "email.sent", data: { emailId: "e" } }),
+		],
 	])("rejects a signed body that is %s", async (_label, body) => {
 		expect(
 			await rejection(

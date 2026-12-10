@@ -37,6 +37,10 @@ AutoSend rejects any event it does not know:
 
 An event AutoSend does not know fails with `EVENT_NOT_FOUND`, and a property it does not know fails with `UNKNOWN_PROPERTY`. The whole event is dropped, so declare a property in AutoSend before you add it to the trakoo event.
 
+## Client-side usage
+
+AutoSend is server-only: its API keys must never reach the browser. To send browser events to AutoSend, forward them through the [Proxy](/docs/providers/proxy) to your server. See [Browser events via proxy](#browser-events-via-proxy) below.
+
 ## Server-side usage
 
 Route the events that should reach AutoSend to it with `events` or `eventPatterns`, and leave page views out:
@@ -90,6 +94,7 @@ try {
   - The email is the `email` trait, or `userId` when it is an email address. Without one, the call is skipped with a warning.
   - A `userId` that is not an email becomes the contact's `userId`. AutoSend does not require it to be unique: contacts are keyed by email.
   - The `firstName` and `lastName` traits (or `first_name` and `last_name`) become the contact's name.
+  - A `mobile` or `phone` trait in E.164 form, such as `+31612345678`, becomes the contact's mobile number. Any other form is not sent, because AutoSend rejects the whole contact for it.
   - Other traits become contact properties. AutoSend stores strings, numbers, booleans and dates, so nested objects, arrays, `null` and empty strings are left out. A `Date` is sent as an ISO string.
   - Names AutoSend reserves for contacts, such as `email`, `mobile`, `city` or `country`, are never sent as properties.
   - AutoSend converts a value it can, such as `"42"` for a number property. It skips one it can't and saves the rest of the contact; the provider then warns with the skipped property names, never their values.
@@ -161,13 +166,63 @@ Pass the **raw** body, exactly as received. A body that was parsed and serialize
 | `stale_timestamp` | The timestamp is older than `tolerance` (5 minutes by default) or more than a minute ahead. |
 | `invalid_payload` | The signed body is not an AutoSend event. |
 
-The returned event has `type`, `createdAt`, `data`, the delivery's `timestamp` (epoch milliseconds) and `deliveryId`. `createdAt` and `timestamp` are when that delivery attempt was sent, not when the event happened; read the event's own times in `data`, such as `data.updatedAt`. The types cover AutoSend's 14 event types: `email.sent`, `email.delivered`, `email.deferred`, `email.bounced`, `email.opened`, `email.clicked`, `email.spam_reported`, `email.unsubscribed`, `email.group_unsubscribed`, `email.group_resubscribed`, `contact.created`, `contact.updated`, `contact.deleted` and `email.received`. An event type AutoSend adds later still verifies; its `data` has whatever fields AutoSend sends.
+The returned event has `type`, `createdAt`, `data`, the delivery's `timestamp` (epoch milliseconds) and `deliveryId`. `createdAt` and `timestamp` are when that delivery attempt was sent, not when the event happened; read the event's own times in `data`, such as `data.updatedAt`. The types cover AutoSend's 14 event types: `email.sent`, `email.delivered`, `email.deferred`, `email.bounced`, `email.opened`, `email.clicked`, `email.spam_reported`, `email.unsubscribed`, `email.group_unsubscribed`, `email.group_resubscribed`, `contact.created`, `contact.updated`, `contact.deleted` and `email.received`. An event type AutoSend adds later still verifies, with whatever `data` AutoSend sends, so give a `switch` on `event.type` a `default` branch.
 
 :::warning[Make webhook handlers idempotent]
 AutoSend signs only the body. The timestamp and delivery ID headers are not signed, so the freshness check cannot stop someone replaying a captured delivery with a new timestamp. AutoSend also retries a delivery that does not get a 2xx response, about 5 and then 10 seconds later. Each retry has the same `deliveryId` but a new timestamp and `createdAt`, so its body and signature differ. Process each delivery once, keyed on `deliveryId` or on the event's own IDs, such as `data.emailId` and `type`. Do not deduplicate on the body.
 :::
 
 To record AutoSend activity in your analytics, track a trakoo event from the handler, for example `email_opened` with the email's campaign.
+
+## Browser events via proxy
+
+Send browser events through your own API, then forward them to AutoSend on the server. AutoSend needs each contact's email, and browser identity can't be trusted, so resolve it from the authenticated session:
+
+```typescript title="lib/analytics.ts"
+import { createClientAnalytics } from "trakoo/client";
+import { ProxyProvider } from "trakoo/providers/client";
+import { appEvents } from "@/lib/events";
+
+export const analytics = createClientAnalytics({
+  events: appEvents,
+  providers: [new ProxyProvider({ endpoint: "/api/analytics" })],
+});
+
+await analytics.track("trial_started", { plan: "pro" });
+```
+
+```typescript title="app/api/analytics/route.ts"
+import { createServerAnalytics } from "trakoo/server";
+import {
+  AutoSendServerProvider,
+  createProxyHandler,
+} from "trakoo/providers/server";
+import { appEvents } from "@/lib/events";
+import { getAuthenticatedSession } from "@/lib/auth";
+
+const serverAnalytics = createServerAnalytics({
+  events: appEvents,
+  providers: [
+    {
+      provider: new AutoSendServerProvider({
+        apiKey: process.env.AUTOSEND_API_KEY!,
+      }),
+      events: ["trial_started"],
+    },
+  ],
+});
+
+export const POST = createProxyHandler(serverAnalytics, {
+  resolveIdentity: async ({ request }) => {
+    const session = await getAuthenticatedSession(request);
+    return session
+      ? { userId: session.user.id, user: { email: session.user.email } }
+      : undefined;
+  },
+});
+```
+
+Events from a visitor who isn't signed in have no email and are skipped.
 
 ## Configuration
 

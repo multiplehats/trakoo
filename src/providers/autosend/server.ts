@@ -36,6 +36,9 @@ export interface AutoSendServerConfig {
 const AUTOSEND_API_BASE = "https://api.autosend.com/v1";
 const DEFAULT_TIMEOUT = 5000;
 
+/** An E.164 phone number, the only form AutoSend's `mobile` field takes. */
+const E164 = /^\+[1-9]\d{6,14}$/;
+
 /**
  * Contact fields AutoSend reserves: they cannot be contact properties.
  * `firstName`, `lastName` and `userId` are sent as the contact's own fields.
@@ -47,6 +50,7 @@ const RESERVED_CONTACT_FIELDS = new Set([
 	"last_name",
 	"email",
 	"mobile",
+	"phone",
 	"unsubscribed",
 	"unsubscribe",
 	"unsubscribe_groups",
@@ -126,8 +130,15 @@ export class AutoSendServerProvider extends BaseAnalyticsProvider {
 			return;
 		}
 
-		const firstName = nonEmptyString(traits?.firstName ?? traits?.first_name);
-		const lastName = nonEmptyString(traits?.lastName ?? traits?.last_name);
+		const firstName =
+			nonEmptyString(traits?.firstName) ?? nonEmptyString(traits?.first_name);
+		const lastName =
+			nonEmptyString(traits?.lastName) ?? nonEmptyString(traits?.last_name);
+		// AutoSend's mobile field takes only an E.164 number (+31612345678);
+		// any other value would fail the whole upsert, so it is left out.
+		const mobile = [traits?.mobile, traits?.phone]
+			.map(nonEmptyString)
+			.find((value) => value !== undefined && E164.test(value));
 		const contactProperties = toProperties(
 			traits ?? {},
 			RESERVED_CONTACT_FIELDS,
@@ -136,9 +147,11 @@ export class AutoSendServerProvider extends BaseAnalyticsProvider {
 		const body = {
 			email,
 			// An email userId is the contact's email, not an application user ID.
-			...(userId && userId !== email && { userId }),
+			// AutoSend stores emails in lower case.
+			...(userId && userId.toLowerCase() !== email.toLowerCase() && { userId }),
 			...(firstName && { firstName }),
 			...(lastName && { lastName }),
+			...(mobile && { mobile }),
 			...(Object.keys(contactProperties).length > 0 && { contactProperties }),
 		};
 
@@ -313,7 +326,7 @@ function skippedProperties(
 	if (!match?.[1]) return [];
 	return match[1]
 		.split(",")
-		.map((name) => name.trim())
+		.map((name) => name.trim().replace(/\.$/, ""))
 		.filter((name) => Object.hasOwn(sent, name));
 }
 

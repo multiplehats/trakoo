@@ -49,6 +49,13 @@ export interface AutoSendWebhookInboundEmailData {
 export interface AutoSendWebhookContactData {
 	contactId: string;
 	email: string;
+	firstName?: string;
+	lastName?: string;
+	userId?: string;
+	/** When the contact was created, as an ISO 8601 string. */
+	createdAt?: string;
+	/** When the contact was last updated, as an ISO 8601 string. */
+	updatedAt?: string;
 	name?: string;
 	[key: string]: unknown;
 }
@@ -101,13 +108,18 @@ export type AutoSendWebhookEventType = keyof AutoSendWebhookEventMap;
 export type AutoSendWebhookEvent = {
 	[Type in AutoSendWebhookEventType]: {
 		type: Type;
-		/** When AutoSend created the event, as an ISO 8601 string. */
+		/**
+		 * When AutoSend sent this delivery attempt, as an ISO 8601 string. A
+		 * retry carries a new value, so it is not when the event happened:
+		 * read the event's own times in `data`.
+		 */
 		createdAt: string;
 		data: AutoSendWebhookEventMap[Type];
 		/**
 		 * `X-Webhook-Delivery-Id`: the same across retries of one delivery,
-		 * so use it to process each delivery once. Not covered by the
-		 * signature.
+		 * so use it to process each delivery once. A retry's body differs
+		 * (its `createdAt` changes), so do not deduplicate on the body. Not
+		 * covered by the signature.
 		 */
 		deliveryId?: string;
 		/** `X-Webhook-Timestamp`, in epoch milliseconds. */

@@ -142,9 +142,18 @@ export class AutoSendServerProvider extends BaseAnalyticsProvider {
 			...(Object.keys(contactProperties).length > 0 && { contactProperties }),
 		};
 
-		if (await this.send("/contacts/email", body, "identify user")) {
-			this.log("Identified user");
+		const response = await this.send("/contacts/email", body, "identify user");
+		if (!response) return;
+
+		// AutoSend accepts the contact but skips each property that is not
+		// declared in the project, or whose value does not match its type.
+		const skipped = skippedProperties(response.body, contactProperties);
+		if (skipped.length > 0) {
+			console.warn(
+				`[AutoSend-Server] AutoSend skipped contact properties that are not declared in the project or whose value does not match their type: ${skipped.join(", ")}. Create them as contact properties in AutoSend.`,
+			);
 		}
+		this.log("Identified user");
 	}
 
 	/**
@@ -205,15 +214,16 @@ export class AutoSendServerProvider extends BaseAnalyticsProvider {
 	}
 
 	/**
-	 * Posts `body` to AutoSend and reports whether it was accepted. A failure
-	 * is logged with its HTTP status and AutoSend error code, never the
-	 * payload or the response message, and is not thrown.
+	 * Posts `body` to AutoSend and returns the parsed response body when it
+	 * was accepted, or `undefined`. A failure is logged with its HTTP status
+	 * and AutoSend error code, never the payload or the response message,
+	 * and is not thrown.
 	 */
 	private async send(
 		path: string,
 		body: Record<string, unknown>,
 		action: string,
-	): Promise<boolean> {
+	): Promise<{ body: unknown } | undefined> {
 		const controller = new AbortController();
 		const timeout = this.config.timeout ?? DEFAULT_TIMEOUT;
 		const timeoutId = setTimeout(() => controller.abort(), timeout);
@@ -235,14 +245,16 @@ export class AutoSendServerProvider extends BaseAnalyticsProvider {
 				body: JSON.stringify(body),
 				signal: controller.signal,
 			});
-			if (response.ok) return true;
+			if (response.ok) {
+				return { body: await response.json().catch(() => undefined) };
+			}
 
 			const code = await errorCode(response);
 			this.logFailure(
 				action,
 				code ? `HTTP ${response.status} ${code}` : `HTTP ${response.status}`,
 			);
-			return false;
+			return undefined;
 		} catch (error) {
 			this.logFailure(
 				action,
@@ -250,7 +262,7 @@ export class AutoSendServerProvider extends BaseAnalyticsProvider {
 					? `timed out after ${timeout}ms`
 					: this.getErrorClass(error),
 			);
-			return false;
+			return undefined;
 		} finally {
 			clearTimeout(timeoutId);
 		}
@@ -282,6 +294,27 @@ async function errorCode(response: Response): Promise<string | undefined> {
 	} catch {
 		return undefined;
 	}
+}
+
+/**
+ * The contact properties AutoSend reports it skipped, from the message of
+ * an accepted upsert ("… Invalid custom fields skipped: plan, seats").
+ * Only names that were sent are returned, so nothing else in the response
+ * can reach the log.
+ */
+function skippedProperties(
+	body: unknown,
+	sent: Record<string, unknown>,
+): string[] {
+	const message =
+		body && typeof body === "object" ? Reflect.get(body, "message") : undefined;
+	if (typeof message !== "string") return [];
+	const match = /skipped:\s*(.+)$/i.exec(message);
+	if (!match?.[1]) return [];
+	return match[1]
+		.split(",")
+		.map((name) => name.trim())
+		.filter((name) => Object.hasOwn(sent, name));
 }
 
 /**

@@ -142,6 +142,47 @@ describe("AutoSendServerProvider", () => {
 			expect(warnSpy.mock.calls[0]?.[0]).toContain("email");
 		});
 
+		it("warns, by name only, about properties AutoSend skipped", async () => {
+			const provider = await createProvider();
+			// AutoSend's response to an upsert with undeclared properties.
+			fetchMock.mockResolvedValueOnce(
+				new Response(
+					JSON.stringify({
+						success: true,
+						data: { email: "user@example.com" },
+						message:
+							"Contact updated successfully. Invalid custom fields skipped: plan, seats, injected",
+					}),
+					{ status: 200 },
+				),
+			);
+
+			await provider.identify("user@example.com", {
+				plan: "secret_plan_value",
+				seats: 3,
+				company: "Acme",
+			});
+
+			expect(warnSpy).toHaveBeenCalledOnce();
+			const warning = warnSpy.mock.calls[0]?.[0] as string;
+			expect(warning).toContain(": plan, seats.");
+			expect(warning).not.toContain("injected");
+			expect(warning).not.toContain("secret_plan_value");
+		});
+
+		it("does not warn when AutoSend skipped nothing", async () => {
+			const provider = await createProvider();
+			fetchMock.mockResolvedValueOnce(
+				new Response(JSON.stringify({ success: true, data: {} }), {
+					status: 200,
+				}),
+			);
+
+			await provider.identify("user@example.com", { plan: "pro" });
+
+			expect(warnSpy).not.toHaveBeenCalled();
+		});
+
 		it("never adds the contact to a list", async () => {
 			const provider = await createProvider();
 

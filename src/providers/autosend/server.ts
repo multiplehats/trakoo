@@ -4,6 +4,39 @@ import { BaseAnalyticsProvider } from "@/providers/base.provider.js";
 /** A value AutoSend stores in a contact or event property. */
 type PropertyValue = string | number | boolean;
 
+/**
+ * Why a request to AutoSend failed:
+ * - `unauthorized`: HTTP 401 or 403, a wrong, revoked or out-of-scope key.
+ * - `rate_limited`: HTTP 429.
+ * - `rejected`: any other 4xx, such as an event or property not declared in
+ *   the project. `code` names AutoSend's error.
+ * - `server_error`: HTTP 5xx, or any other unsuccessful status.
+ * - `timeout`: no response within `timeout`.
+ * - `network_error`: the request never produced a response.
+ */
+export type AutoSendDeliveryFailureReason =
+	| "unauthorized"
+	| "rate_limited"
+	| "rejected"
+	| "server_error"
+	| "timeout"
+	| "network_error";
+
+/** A failed delivery. It never carries the API key, the contact or the event. */
+export interface AutoSendDeliveryFailure {
+	/** The call that failed: `identify` upserts a contact, `track` sends an event. */
+	readonly operation: "identify" | "track";
+	readonly reason: AutoSendDeliveryFailureReason;
+	/** HTTP status. Absent for `timeout` and `network_error`. */
+	readonly status?: number;
+	/** AutoSend's error code, such as `EVENT_NOT_FOUND`, when it sent one. */
+	readonly code?: string;
+}
+
+export type AutoSendDeliveryFailureHandler = (
+	failure: AutoSendDeliveryFailure,
+) => void | Promise<void>;
+
 /** Configuration for the AutoSend server provider. */
 export interface AutoSendServerConfig {
 	/**
@@ -31,6 +64,12 @@ export interface AutoSendServerConfig {
 	debug?: boolean;
 	/** Enable/disable the provider. */
 	enabled?: boolean;
+	/**
+	 * Called once for each request AutoSend does not accept. Without a handler
+	 * the failure is logged. A handler that throws or rejects is ignored, so a
+	 * failed delivery never fails the tracked call.
+	 */
+	onDeliveryFailure?: AutoSendDeliveryFailureHandler;
 }
 
 const AUTOSEND_API_BASE = "https://api.autosend.com/v1";
@@ -155,7 +194,7 @@ export class AutoSendServerProvider extends BaseAnalyticsProvider {
 			...(Object.keys(contactProperties).length > 0 && { contactProperties }),
 		};
 
-		const response = await this.send("/contacts/email", body, "identify user");
+		const response = await this.send("/contacts/email", body, "identify");
 		if (!response) return;
 
 		// AutoSend accepts the contact but skips each property that is not
@@ -199,7 +238,7 @@ export class AutoSendServerProvider extends BaseAnalyticsProvider {
 			...(Object.keys(eventProperties).length > 0 && { eventProperties }),
 		};
 
-		if (await this.send("/events/send", body, "track event")) {
+		if (await this.send("/events/send", body, "track")) {
 			this.log("Tracked event");
 		}
 	}
@@ -235,7 +274,7 @@ export class AutoSendServerProvider extends BaseAnalyticsProvider {
 	private async send(
 		path: string,
 		body: Record<string, unknown>,
-		action: string,
+		operation: AutoSendDeliveryFailure["operation"],
 	): Promise<{ body: unknown } | undefined> {
 		const controller = new AbortController();
 		const timeout = this.config.timeout ?? DEFAULT_TIMEOUT;
@@ -263,17 +302,21 @@ export class AutoSendServerProvider extends BaseAnalyticsProvider {
 			}
 
 			const code = await errorCode(response);
-			this.logFailure(
-				action,
+			this.reportFailure(
+				{
+					operation,
+					reason: statusReason(response.status),
+					status: response.status,
+					...(code && { code }),
+				},
 				code ? `HTTP ${response.status} ${code}` : `HTTP ${response.status}`,
 			);
 			return undefined;
 		} catch (error) {
-			this.logFailure(
-				action,
-				controller.signal.aborted
-					? `timed out after ${timeout}ms`
-					: this.getErrorClass(error),
+			const timedOut = controller.signal.aborted;
+			this.reportFailure(
+				{ operation, reason: timedOut ? "timeout" : "network_error" },
+				timedOut ? `timed out after ${timeout}ms` : this.getErrorClass(error),
 			);
 			return undefined;
 		} finally {
@@ -281,10 +324,35 @@ export class AutoSendServerProvider extends BaseAnalyticsProvider {
 		}
 	}
 
-	/** Logs a failed call without the event, its user, or AutoSend's message. */
-	private logFailure(action: string, reason: string): void {
-		console.error(`[${this.name}] Failed to ${action} (${reason})`);
+	/**
+	 * Hands a failed delivery to `onDeliveryFailure`, or logs it without the
+	 * event, its user, or AutoSend's message when no handler is set.
+	 */
+	private reportFailure(
+		failure: AutoSendDeliveryFailure,
+		detail: string,
+	): void {
+		const handler = this.config.onDeliveryFailure;
+		if (!handler) {
+			const action =
+				failure.operation === "identify" ? "identify user" : "track event";
+			console.error(`[${this.name}] Failed to ${action} (${detail})`);
+			return;
+		}
+		try {
+			// An async handler that rejects must not become an unhandled rejection.
+			Promise.resolve(handler(failure)).catch(() => {});
+		} catch {
+			// Reporting must not change the outcome of a tracked call.
+		}
 	}
+}
+
+function statusReason(status: number): AutoSendDeliveryFailureReason {
+	if (status === 401 || status === 403) return "unauthorized";
+	if (status === 429) return "rate_limited";
+	if (status >= 400 && status < 500) return "rejected";
+	return "server_error";
 }
 
 /**

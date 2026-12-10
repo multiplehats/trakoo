@@ -425,6 +425,147 @@ describe("AutoSendServerProvider", () => {
 		});
 	});
 
+	describe("onDeliveryFailure", () => {
+		const event = { action: "signed_up", category: "user", properties: {} };
+		const context = { user: { email: "jane@example.com" } };
+
+		it.each([
+			[
+				"a rejected key",
+				failure(401, "UNAUTHORIZED"),
+				{ reason: "unauthorized", status: 401, code: "UNAUTHORIZED" },
+			],
+			[
+				"a forbidden key",
+				new Response("", { status: 403 }),
+				{ reason: "unauthorized", status: 403 },
+			],
+			[
+				"a rate limit",
+				failure(429, "RATE_LIMIT_EXCEEDED"),
+				{ reason: "rate_limited", status: 429, code: "RATE_LIMIT_EXCEEDED" },
+			],
+			[
+				"an undeclared event",
+				failure(404, "EVENT_NOT_FOUND", "jane@example.com"),
+				{ reason: "rejected", status: 404, code: "EVENT_NOT_FOUND" },
+			],
+			[
+				"a server error",
+				new Response("<html>", { status: 502 }),
+				{ reason: "server_error", status: 502 },
+			],
+		])(
+			"reports %s once, without logging",
+			async (_name, response, expected) => {
+				const onDeliveryFailure = vi.fn();
+				const provider = await createProvider({ onDeliveryFailure });
+				fetchMock.mockResolvedValueOnce(response);
+
+				await provider.track(event, context);
+
+				expect(onDeliveryFailure).toHaveBeenCalledTimes(1);
+				expect(onDeliveryFailure.mock.calls[0]?.[0]).toEqual({
+					operation: "track",
+					...expected,
+				});
+				expect(errorSpy).not.toHaveBeenCalled();
+			},
+		);
+
+		it("reports a network error once", async () => {
+			const onDeliveryFailure = vi.fn();
+			const provider = await createProvider({ onDeliveryFailure });
+			fetchMock.mockRejectedValueOnce(new TypeError("fetch failed"));
+
+			await provider.identify("user@example.com", { plan: "pro" });
+
+			expect(onDeliveryFailure).toHaveBeenCalledTimes(1);
+			expect(onDeliveryFailure.mock.calls[0]?.[0]).toEqual({
+				operation: "identify",
+				reason: "network_error",
+			});
+			expect(errorSpy).not.toHaveBeenCalled();
+		});
+
+		it("reports a timeout once", async () => {
+			const onDeliveryFailure = vi.fn();
+			const provider = await createProvider({ onDeliveryFailure, timeout: 10 });
+			fetchMock.mockImplementationOnce(
+				(_url: string, init: RequestInit) =>
+					new Promise((_resolve, reject) => {
+						init.signal?.addEventListener("abort", () =>
+							reject(new DOMException("aborted", "AbortError")),
+						);
+					}),
+			);
+
+			await provider.track(event, context);
+
+			expect(onDeliveryFailure).toHaveBeenCalledTimes(1);
+			expect(onDeliveryFailure.mock.calls[0]?.[0]).toEqual({
+				operation: "track",
+				reason: "timeout",
+			});
+		});
+
+		it("is never called when AutoSend accepts the request", async () => {
+			const onDeliveryFailure = vi.fn();
+			const provider = await createProvider({ onDeliveryFailure });
+			fetchMock.mockResolvedValueOnce(
+				new Response("not json", { status: 200 }),
+			);
+
+			await provider.identify("user@example.com", { plan: "pro" });
+			await provider.track(event, context);
+
+			expect(fetchMock).toHaveBeenCalledTimes(2);
+			expect(onDeliveryFailure).not.toHaveBeenCalled();
+		});
+
+		it("is not called when nothing is sent", async () => {
+			const onDeliveryFailure = vi.fn();
+			const provider = await createProvider({ onDeliveryFailure });
+
+			await provider.identify("user-1");
+			await provider.track(event, { user: { userId: "user-1" } });
+
+			expect(fetchMock).not.toHaveBeenCalled();
+			expect(onDeliveryFailure).not.toHaveBeenCalled();
+		});
+
+		it("ignores a handler that throws", async () => {
+			const provider = await createProvider({
+				onDeliveryFailure: () => {
+					throw new Error("handler failed");
+				},
+			});
+			fetchMock.mockResolvedValueOnce(failure(401, "UNAUTHORIZED"));
+
+			await expect(provider.track(event, context)).resolves.toBeUndefined();
+		});
+
+		it("ignores a handler that rejects", async () => {
+			const unhandled = vi.fn();
+			process.on("unhandledRejection", unhandled);
+			try {
+				const provider = await createProvider({
+					onDeliveryFailure: async () => {
+						throw new Error("handler failed");
+					},
+				});
+				fetchMock.mockResolvedValueOnce(failure(429, "RATE_LIMIT_EXCEEDED"));
+
+				await expect(provider.track(event, context)).resolves.toBeUndefined();
+				await new Promise((resolve) => setTimeout(resolve, 0));
+
+				expect(unhandled).not.toHaveBeenCalled();
+			} finally {
+				process.off("unhandledRejection", unhandled);
+			}
+		});
+	});
+
 	it("sends nothing for page views", async () => {
 		const provider = await createProvider();
 

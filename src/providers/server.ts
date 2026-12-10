@@ -7,7 +7,12 @@ export type { PirschServerConfig } from "./pirsch/server.js";
 
 // AutoSend server provider and webhook verification
 export { AutoSendServerProvider } from "./autosend/server.js";
-export type { AutoSendServerConfig } from "./autosend/server.js";
+export type {
+	AutoSendDeliveryFailure,
+	AutoSendDeliveryFailureHandler,
+	AutoSendDeliveryFailureReason,
+	AutoSendServerConfig,
+} from "./autosend/server.js";
 export {
 	AutoSendWebhookError,
 	verifyAutoSendWebhook,

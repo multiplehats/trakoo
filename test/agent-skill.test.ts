@@ -189,6 +189,7 @@ describe("Trakoo Agent Skill", () => {
 			"Bento",
 			"Pirsch",
 			"EmitKit",
+			"AutoSend",
 			"Visitors",
 			"Proxy",
 			"BaseAnalyticsProvider",
@@ -196,6 +197,9 @@ describe("Trakoo Agent Skill", () => {
 			expect(providers).toContain(name);
 		}
 		expect(providers).toContain("@bentonow/bento-node-sdk");
+		expect(providers).toContain("AutoSendServerProvider({ apiKey })");
+		expect(providers).toMatch(/AUTOSEND_API_KEY[\s\S]*server-only/);
+		expect(providers).toContain("verifyAutoSendWebhook");
 		expect(providers).toContain("IP address and User-Agent");
 		expect(providers).toContain("excludeEvents");
 		expect(providers).toContain("eventPatterns");

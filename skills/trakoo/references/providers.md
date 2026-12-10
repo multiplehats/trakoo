@@ -15,6 +15,7 @@ Import the shared runtime registry into every analytics module and pass `events:
 | Bento | Yes | Yes | Browser: `trakoo/providers/client`; server: `@trakoo/bento/server` | Browser: none; server: `@trakoo/bento` and `@bentonow/bento-node-sdk` | Browser page views may be anonymous. Email is required for identification, identified lifecycle events, and server events. |
 | Pirsch | Yes | Yes | `trakoo/providers/client`, `trakoo/providers/server` | None | Privacy-first analytics. Server hits require the visitor IP address and User-Agent request context. |
 | EmitKit | No | Yes | `@trakoo/emitkit/server` | `@trakoo/emitkit` and `@emitkit/js` 3 | Server-side event notifications; verify its current constructor from installed types. |
+| AutoSend | No | Yes | `trakoo/providers/server` | None | Email automations. Server-only; every event needs the contact's email and must be declared in AutoSend first. Also verifies AutoSend webhooks. |
 | Visitors | Yes | No | `trakoo/providers/client` | None | Privacy-friendly web analytics. `identify()` does not itself require persistence; persistence enables cross-session tracking and revenue attribution. Page views are automatic. |
 | Proxy | Yes | Ingestion helpers | `trakoo/providers/client`, `trakoo/providers/server` | None | First-party batching from `ProxyProvider` to `createProxyHandler` or `ingestProxyEvents`. It is transport, not an analytics vendor. |
 
@@ -163,6 +164,45 @@ For request-scoped ownership, create a fresh provider and analytics pair and shu
 Optional constructor settings: `channelName` (default `general`), `categoryChannelMap` from event category to channel, `notify` (default `true`), and `timeout` (default 5 seconds; SDK retries are off, so a failed request is reported once and never holds the caller longer). The visitor IP is removed from the metadata EmitKit shows in its feed and notifications.
 
 Two event properties steer EmitKit per event and are stripped before sending: `__emitkit_channel` picks the channel, and a boolean `__emitkit_notify` overrides the provider's `notify` option. Other providers receive them as ordinary properties.
+
+### AutoSend
+
+AutoSend is server-only and needs no SDK. Construct `AutoSendServerProvider({ apiKey })` with the server-only `AUTOSEND_API_KEY`. That is a project key (`AS_…`); an account key (`ASA_…`) also needs `projectId`. Await `initialize()` before the first call:
+
+```ts
+import { createServerAnalytics } from "trakoo/server";
+import { AutoSendServerProvider } from "trakoo/providers/server";
+import { appEvents } from "./events";
+
+export async function createAutoSendAnalytics() {
+	const provider = new AutoSendServerProvider({
+		apiKey: process.env.AUTOSEND_API_KEY!,
+	});
+
+	await provider.initialize();
+
+	return createServerAnalytics({
+		events: appEvents,
+		providers: [
+			{
+				provider,
+				methods: ["identify", "track"],
+				events: ["trial_started", "order_completed"],
+			},
+		],
+	});
+}
+```
+
+AutoSend accepts only events declared in its project, with each property declared under the event. An undeclared event fails with `EVENT_NOT_FOUND` and an undeclared property with `UNKNOWN_PROPERTY`, and the whole event is dropped. Before routing an event to AutoSend, tell the user to declare it in AutoSend with the same name. Names may use only ASCII letters, digits and underscores, and properties may be strings, numbers, booleans or dates. Route only those events to AutoSend, with `events` or `eventPatterns`, and exclude `pageView`.
+
+- `track()` sends `eventName`, the email, and only the event's own scalar properties. It needs the email on each call, from `user.email` or from a `userId` that is an email address. AutoSend creates a contact for a new email. `occurredAt` is not sent, because AutoSend records events on receipt.
+- `identify()` upserts the contact by email, which is the `email` trait or an email `userId`. `firstName` and `lastName` become the contact's name, a `mobile` or `phone` trait in E.164 form becomes its mobile number, and other scalar traits become contact properties. Tell the user to create each of those contact properties in AutoSend first: AutoSend saves the contact but silently skips an unknown property or a value of the wrong type, and the provider warns with the skipped names. It never adds the contact to a list, because that would start list automations.
+- `pageView()` sends nothing, and `revenue()` is not supported.
+- Failures are logged with their HTTP status and AutoSend error code and are never thrown. Requests time out after `timeout` (5 seconds by default) and are not retried. AutoSend rate-limits each key to a few requests per second (2 documented; bursts of 3 observed).
+- Each call is awaited on its own, so `shutdown()` only clears state. A reusable instance shuts down only at application or process teardown.
+
+`verifyAutoSendWebhook({ body, headers, secret })` checks an AutoSend webhook delivery and returns its event, typed by `type` (for example `email.bounced` or `contact.updated`). It checks the HMAC-SHA256 `X-Webhook-Signature` over the raw body, and a `X-Webhook-Timestamp` no more than 5 minutes old. It throws `AutoSendWebhookError` with a `code` when the delivery fails verification; respond with a 4xx in that case. Pass the raw body (`await request.text()`), never a re-serialized JSON object. AutoSend signs only the body, so handlers must be idempotent, keyed on the returned `deliveryId` or the event's own IDs. Retries reuse `deliveryId` but carry a new timestamp and `createdAt`, so never deduplicate on the body. Keep `AUTOSEND_WEBHOOK_SECRET` server-only.
 
 ### OpenPanel
 

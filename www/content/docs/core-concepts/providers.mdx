@@ -87,7 +87,7 @@ Event validation happens before fan-out. A validation failure follows the config
 
 ## Import from the right entry point
 
-Providers are split by environment so nothing server-only ends up in your browser bundle. Providers that need no vendor SDK ship with `trakoo`: import browser providers from `trakoo/providers/client` and server providers from `trakoo/providers/server`.
+Providers are split by environment so nothing server-only ends up in your browser bundle. Providers that need no vendor SDK, such as Pirsch and AutoSend, ship with `trakoo`: import browser providers from `trakoo/providers/client` and server providers from `trakoo/providers/server`.
 
 Providers that wrap a vendor SDK — PostHog, OpenPanel, Bento's server provider, and EmitKit — ship as separate `@trakoo/*` packages with the same `/client` and `/server` split. Core trakoo depends on no provider SDK, so you install only the packages and SDKs you use. See [Installation](/docs/installation#provider-packages).
 

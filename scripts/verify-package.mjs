@@ -173,8 +173,12 @@ import {
 	type VisitorsClientConfig,
 } from "trakoo/providers/client";
 import {
+	AutoSendServerProvider,
 	PirschServerProvider,
 	createProxyHandler,
+	verifyAutoSendWebhook,
+	type AutoSendServerConfig,
+	type AutoSendWebhookEvent,
 	type PirschServerConfig,
 } from "trakoo/providers/server";
 
@@ -212,13 +216,17 @@ void [
 	ProxyProvider,
 	VisitorsClientProvider,
 	PirschServerProvider,
+	AutoSendServerProvider,
 	createProxyHandler,
+	verifyAutoSendWebhook,
 ];
 void ({} as BentoClientConfig);
 void ({} as PirschClientConfig);
 void ({} as ProxyProviderConfig);
 void ({} as VisitorsClientConfig);
 void ({} as PirschServerConfig);
+void ({} as AutoSendServerConfig);
+void ({} as AutoSendWebhookEvent);
 `;
 
 /**

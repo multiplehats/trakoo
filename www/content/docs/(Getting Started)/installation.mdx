@@ -58,7 +58,7 @@ The root `trakoo` entry point contains environment-neutral event helpers and sha
 
 ## Provider packages
 
-Bento's browser provider, Pirsch, Visitors, and the Proxy need no SDK and ship with `trakoo`. PostHog, OpenPanel, Bento's server provider, and EmitKit each have their own package. Install that package with only the SDK for the side you use.
+Bento's browser provider, Pirsch, AutoSend, Visitors, and the Proxy need no SDK and ship with `trakoo`. PostHog, OpenPanel, Bento's server provider, and EmitKit each have their own package. Install that package with only the SDK for the side you use.
 
 | Provider | Client support | Server support | Package | SDK |
 |----------|----------------|----------------|---------|-----|
@@ -67,6 +67,7 @@ Bento's browser provider, Pirsch, Visitors, and the Proxy need no SDK and ship w
 | Bento | Yes, CDN script | Yes | Client: included in `trakoo`; server: `@trakoo/bento` | `@bentonow/bento-node-sdk` (server) |
 | Pirsch | Yes, CDN script | Yes | Included in `trakoo` | None |
 | EmitKit | No | Yes | `@trakoo/emitkit` | `@emitkit/js` 3 |
+| AutoSend | No | Yes | Included in `trakoo` | None |
 | Visitors | Yes, CDN script | No | Included in `trakoo` | None |
 | Proxy | Yes | Server ingest helpers | Included in `trakoo` | None |
 
@@ -123,6 +124,15 @@ pnpm add trakoo @trakoo/emitkit @emitkit/js
 ```
 
 EmitKit is server-side only. Use the [Proxy Provider](/docs/providers/proxy) if you need browser events to reach EmitKit.
+
+</Tab>
+<Tab title="AutoSend">
+
+```bash
+# No extra package required
+```
+
+`AutoSendServerProvider` and `verifyAutoSendWebhook` ship with `trakoo` in `trakoo/providers/server` and call AutoSend's API directly. AutoSend is server-side only.
 
 </Tab>
 <Tab title="Visitors">

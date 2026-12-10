@@ -226,7 +226,7 @@ await analytics.track('order_completed', {
 });
 ```
 
-An `occurredAt` that is neither a valid `Date` nor a number of milliseconds a `Date` can hold fails validation: `invalid_options` in argument three, as here, and `invalid_properties` in a propertyless event's argument two. OpenPanel, PostHog and Bento record the event at that time; Pirsch and EmitKit record it on receipt and keep the time only as a property. What a provider does with an old event is its own: see its page. Only server analytics takes `occurredAt`.
+An `occurredAt` that is neither a valid `Date` nor a number of milliseconds a `Date` can hold fails validation: `invalid_options` in argument three, as here, and `invalid_properties` in a propertyless event's argument two. OpenPanel, PostHog and Bento record the event at that time; Pirsch and EmitKit record it on receipt and keep the time only as a property; AutoSend records it on receipt and does not keep it. What a provider does with an old event is its own: see its page. Only server analytics takes `occurredAt`.
 
 ### Groups
 
